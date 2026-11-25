@@ -17,6 +17,15 @@ struct Gravity: Equatable, Sendable {
     var surfaceAngle: Double {
         -atan2(x, -y)
     }
+
+    /// The angle the liquid should settle at. Follows `surfaceAngle` while the phone is held up, and
+    /// eases to level as it's laid flat, where the little gravity left in the screen's plane is mostly
+    /// noise and would otherwise swing the surface around at random.
+    var restingSurfaceAngle: Double {
+        let inScreen = (x * x + y * y).squareRoot()
+        let upright = ((inScreen - 0.15) / 0.35).clamped(to: 0...1)
+        return surfaceAngle * upright
+    }
 }
 
 /// Damped spring for the liquid surface, so it lags behind the device's tilt and wobbles as it settles.

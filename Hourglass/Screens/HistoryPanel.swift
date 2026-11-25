@@ -1,8 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// The last week of focus sessions, in a Liquid Glass panel drawn inside the timer screen
-/// so it turns with the hourglass.
+/// The last week of focus sessions, in a Liquid Glass sidebar that slides in from the left edge.
 struct HistoryPanel: View {
     static let daysShown = 7
 
@@ -26,34 +25,47 @@ struct HistoryPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("History")
-                    .font(.title3.weight(.semibold))
+                    .font(.largeTitle.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Done", action: onDone)
-                    .buttonStyle(.glassProminent)
+                Button("Close", systemImage: "xmark", action: onDone)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
             }
 
             if days.isEmpty {
-                Text("No sessions this week yet. Flip your hourglass to start one.")
+                Text("No sessions this week yet. Hold and spin the hourglass to start one.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                Spacer()
             } else {
-                ForEach(days) { day in
-                    LabeledContent {
-                        Text(HistorySummary.describe(day))
-                            .monospacedDigit()
-                    } label: {
-                        Text(day.day, format: .dateTime.weekday(.wide).day().month())
+                ScrollView {
+                    VStack(spacing: 18) {
+                        ForEach(days) { day in
+                            LabeledContent {
+                                Text(HistorySummary.describe(day))
+                                    .monospacedDigit()
+                            } label: {
+                                Text(day.day, format: .dateTime.weekday(.wide).day().month())
+                            }
+                        }
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .padding(24)
-        .glassEffect(.regular, in: .rect(cornerRadius: 32))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background {
+            Color.clear
+                .glassEffect(.regular, in: ConcentricRectangle())
+                .ignoresSafeArea()
+        }
     }
 }
 

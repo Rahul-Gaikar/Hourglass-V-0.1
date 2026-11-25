@@ -25,9 +25,9 @@ struct PomodoroSettingsTests {
     }
 }
 
-struct DurationsPanelTextTests {
+struct DurationsEditorTextTests {
     @Test func sessionCountIsPluralisedCorrectly() {
-        #expect(DurationsPanel.sessionsText(1) == "1 focus session")
-        #expect(DurationsPanel.sessionsText(4) == "4 focus sessions")
+        #expect(DurationsEditor.sessionsText(1) == "1 focus session")
+        #expect(DurationsEditor.sessionsText(4) == "4 focus sessions")
     }
 }

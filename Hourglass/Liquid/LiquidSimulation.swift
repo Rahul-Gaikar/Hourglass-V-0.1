@@ -21,7 +21,7 @@ final class LiquidSimulation {
 
     func advance(to date: Date, gravity: Gravity, reduceMotion: Bool) -> LiquidFrame {
         defer { lastDate = date }
-        let target = gravity.surfaceAngle
+        let target = gravity.restingSurfaceAngle
         guard !reduceMotion else {
             model.settle(at: target)
             return LiquidFrame(angle: model.angle, waveAmplitude: 0, wavePhase: 0)

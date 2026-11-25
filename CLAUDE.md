@@ -147,6 +147,8 @@ Applies to all code, whether written by a person or by Claude.
 
 Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
 
+- 2026-11-20 — Full-bleed hourglass: the glass fills the display edge to edge and is clipped with `ConcentricRectangle` so it follows the iPhone's rounded screen corners; the screen ignores the safe area *before* the flip rotation (so it turns around the display's centre) and the time/controls get the same clearance at both ends. Durations use native wheel pickers (system haptic ticks); controls and panels play `sensoryFeedback` — immersive, native feel — Dinkar.
+
 - 2026-11-19 — The current session (timer + which way up the hourglass is) is saved as JSON in UserDefaults after every change and restored on launch; a session that ended while the app was closed is completed and recorded on the first refresh. Unreadable data starts fresh.
 - 2026-11-19 — Session history: each completed *focus* session (breaks aren't kept) is saved to SwiftData with its real end time and length, recorded where the timer advances. A glass "N today" button opens a 7-day History panel inside the rotating screen. If the store can't open, an in-memory store keeps the app usable and the file is left untouched.
 - 2026-11-19 — Live Activity: a widget extension (`HourglassWidgets`) shows phase, a system-driven countdown and a draining bar while a session runs or is paused; it ends on reset/completion, goes stale at the end date (shows "Session complete"), and leftovers are cleared on relaunch. Types the app and widget both need live in `Shared/`.

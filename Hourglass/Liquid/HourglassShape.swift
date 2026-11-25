@@ -18,17 +18,17 @@ extension HourglassProfile {
         )
     }
 
+    /// One bulb as a convex polygon: up its right wall from the neck, then back down the left.
+    func bulbPolygon(_ bulb: Bulb, in rect: CGRect) -> [CGPoint] {
+        let samples = (0...Self.pointsPerSide).map { Double($0) / Double(Self.pointsPerSide) }
+        return samples.map { point(t: $0, side: 1, bulb: bulb, in: rect) }
+            + samples.reversed().map { point(t: $0, side: -1, bulb: bulb, in: rect) }
+    }
+
     /// One closed bulb, from the neck out to its far end.
     func bulbPath(_ bulb: Bulb, in rect: CGRect) -> Path {
         Path { path in
-            let samples = (0...Self.pointsPerSide).map { Double($0) / Double(Self.pointsPerSide) }
-            path.move(to: point(t: 0, side: 1, bulb: bulb, in: rect))
-            for t in samples.dropFirst() {
-                path.addLine(to: point(t: t, side: 1, bulb: bulb, in: rect))
-            }
-            for t in samples.reversed() {
-                path.addLine(to: point(t: t, side: -1, bulb: bulb, in: rect))
-            }
+            path.addLines(bulbPolygon(bulb, in: rect))
             path.closeSubpath()
         }
     }

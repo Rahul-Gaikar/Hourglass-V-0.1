@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -12,28 +13,57 @@ struct HourglassProfileTests {
         #expect(profile.halfWidth(at: 0.25) < profile.halfWidth(at: 0.75))
     }
 
-    @Test func topBulbStartsPartlyFullAndEndsEmpty() {
-        let fullLevel = profile.topLevel(progress: 0)
-        #expect(fullLevel > 0.3)
-        #expect(fullLevel < 1)
-        #expect(profile.topLevel(progress: 1) == 0)
+    @Test func bulbsAreMirrorImages() {
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let top = LiquidLevel.area(of: profile.bulbPolygon(.top, in: rect))
+        let bottom = LiquidLevel.area(of: profile.bulbPolygon(.bottom, in: rect))
+        #expect(top > 0)
+        #expect(abs(top - bottom) < 1e-6)
+    }
+}
+
+struct LiquidLevelTests {
+    private let square = [
+        CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10),
+    ]
+    private let down = CGVector(dx: 0, dy: 1)
+
+    @Test func areaOfASquare() {
+        #expect(LiquidLevel.area(of: square) == 100)
     }
 
-    @Test func bottomBulbStartsEmptyAndFillsTowardTheNeck() {
-        #expect(profile.bottomLevel(progress: 0) == 1)
-        #expect(profile.bottomLevel(progress: 1) < profile.bottomLevel(progress: 0.5))
-        #expect(profile.bottomLevel(progress: 1) > 0)
+    @Test func quarterFullSquareSitsAtThreeQuartersDepth() {
+        let level = LiquidLevel.level(filling: 0.25, of: square, down: down)
+        #expect(abs(level - 7.5) < 1e-3)
     }
 
-    @Test(arguments: [0.0, 0.1, 0.33, 0.5, 0.9, 1.0])
-    func liquidIsConservedAsItDrains(progress: Double) {
-        let inTop = profile.area(upTo: profile.topLevel(progress: progress))
-        let inBottom = profile.bulbArea - profile.area(upTo: profile.bottomLevel(progress: progress))
-        #expect(abs(inTop + inBottom - profile.liquidArea) < profile.liquidArea * 0.001)
+    @Test(arguments: [0.0, 0.3, 1.0, 2.0, 3.14159])
+    func liquidAreaIsTheSameAtAnyAngle(angle: Double) {
+        let profile = HourglassProfile()
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let bulb = profile.bulbPolygon(.bottom, in: rect)
+        let tilted = CGVector(dx: -sin(angle), dy: cos(angle))
+        let level = LiquidLevel.level(filling: 0.6, of: bulb, down: tilted)
+        let submerged = LiquidLevel.submergedArea(of: bulb, down: tilted, level: level)
+        let total = LiquidLevel.area(of: bulb)
+        #expect(abs(submerged / total - 0.6) < 0.001)
     }
 
-    @Test func progressOutsideZeroToOneIsClamped() {
-        #expect(profile.topLevel(progress: -1) == profile.topLevel(progress: 0))
-        #expect(profile.bottomLevel(progress: 2) == profile.bottomLevel(progress: 1))
+    @Test func turnedOverLiquidCollectsAtTheOtherEnd() {
+        let profile = HourglassProfile()
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let bulb = profile.bulbPolygon(.bottom, in: rect)
+        let upright = LiquidLevel.level(filling: 0.5, of: bulb, down: down)
+        let upsideDown = LiquidLevel.level(filling: 0.5, of: bulb, down: CGVector(dx: 0, dy: -1))
+        // Upright the liquid lies against the far (bottom) end, turned over against the neck.
+        #expect(upright > rect.midY)
+        #expect(-upsideDown > rect.midY)
+        // The neck end is narrower, so the same liquid stands taller there.
+        #expect(-upsideDown - rect.midY > rect.maxY - upright)
+    }
+
+    @Test func emptyAndFullAreClamped() {
+        #expect(LiquidLevel.level(filling: -1, of: square, down: down) >= 10 - 1e-3)
+        #expect(LiquidLevel.level(filling: 2, of: square, down: down) <= 1e-3)
     }
 }
