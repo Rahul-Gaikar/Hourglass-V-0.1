@@ -147,6 +147,8 @@ Applies to all code, whether written by a person or by Claude.
 
 Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
 
+- 2026-11-28 — Signing: `DEVELOPMENT_TEAM` in `project.yml` is Dinkar's Personal Team (`7GD93R7968`) so the app can run on a physical iPhone. Rahul must set his own team locally (or switch to a shared team) before running on a device — Dinkar.
+
 - 2026-11-20 — Full-bleed hourglass: the glass fills the display edge to edge and is clipped with `ConcentricRectangle` so it follows the iPhone's rounded screen corners; the screen ignores the safe area *before* the flip rotation (so it turns around the display's centre) and the time/controls get the same clearance at both ends. Durations use native wheel pickers (system haptic ticks); controls and panels play `sensoryFeedback` — immersive, native feel — Dinkar.
 
 - 2026-11-19 — The current session (timer + which way up the hourglass is) is saved as JSON in UserDefaults after every change and restored on launch; a session that ended while the app was closed is completed and recorded on the first refresh. Unreadable data starts fresh.

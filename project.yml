@@ -18,7 +18,7 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     # Set to the team's Apple Developer Team ID (not a secret) to enable signing.
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: "7GD93R7968"
 
 targets:
   Hourglass:
