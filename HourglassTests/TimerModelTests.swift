@@ -60,6 +60,12 @@ final class FakeNotifier: SessionNotifying {
     func cancelSessionEnd() {
         cancelCount += 1
     }
+
+    private(set) var permissionRequests = 0
+
+    func requestPermission() async {
+        permissionRequests += 1
+    }
 }
 
 @MainActor

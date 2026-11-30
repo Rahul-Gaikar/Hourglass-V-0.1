@@ -26,6 +26,17 @@ enum HistorySummary {
         .sorted { $0.day > $1.day }
     }
 
+    /// "No sessions yet", "1 session · 25m focused", "3 sessions · 1h 15m focused".
+    static func todayLine(sessionCount: Int, focusMinutes: Int) -> String {
+        guard sessionCount > 0 else { return "No sessions yet" }
+        let sessions = sessionCount == 1 ? "1 session" : "\(sessionCount) sessions"
+        let hours = focusMinutes / 60
+        let minutes = focusMinutes % 60
+        let time =
+            hours == 0 ? "\(minutes)m" : minutes == 0 ? "\(hours)h" : "\(hours)h \(minutes)m"
+        return "\(sessions) · \(time) focused"
+    }
+
     /// "1 session · 25 min", "4 sessions · 100 min".
     static func describe(_ day: HistoryDay) -> String {
         let sessions = day.sessionCount == 1 ? "1 session" : "\(day.sessionCount) sessions"

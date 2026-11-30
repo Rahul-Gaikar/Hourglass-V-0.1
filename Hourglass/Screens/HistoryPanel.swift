@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// The last week of focus sessions, in a Liquid Glass sidebar that slides in from the left edge.
+/// The last week of focus sessions, in a Liquid Glass sidebar that slides in from the left, opened from a Today row.
 struct HistoryPanel: View {
     static let daysShown = 7
 
@@ -66,32 +66,6 @@ struct HistoryPanel: View {
                 .glassEffect(.regular, in: ConcentricRectangle())
                 .ignoresSafeArea()
         }
-    }
-}
-
-/// A small glass button showing today's count; opens the history panel.
-struct TodayHistoryButton: View {
-    let action: () -> Void
-    @Query private var today: [FocusSession]
-
-    init(now: Date = .now, action: @escaping () -> Void) {
-        self.action = action
-        let startOfDay = Calendar.current.startOfDay(for: now)
-        _today = Query(filter: #Predicate<FocusSession> { $0.endedAt >= startOfDay })
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Label(Self.title(todayCount: today.count), systemImage: "checkmark.circle")
-                .font(.footnote.weight(.semibold))
-                .padding(.horizontal, 6)
-        }
-        .buttonStyle(.glass)
-        .accessibilityHint("Shows your session history")
-    }
-
-    static func title(todayCount: Int) -> String {
-        todayCount == 0 ? "History" : "\(todayCount) today"
     }
 }
 

@@ -77,8 +77,33 @@ struct PomodoroTimer: Codable, Equatable, Sendable {
         state = .paused(remaining: timeLeft)
     }
 
+    /// Chooses which phase to start next. Only between sessions, so a running session is never swapped out.
+    mutating func select(_ newPhase: SessionPhase) {
+        guard state == .idle else { return }
+        phase = newPhase
+    }
+
+    /// Readies a fresh round: focus next, with the long break a full round away. Only between sessions.
+    mutating func startNewRound() {
+        guard state == .idle else { return }
+        phase = .focus
+        completedFocusSessions = 0
+    }
+
     /// Abandons the current phase and returns to its start, without counting it as completed.
     mutating func reset() {
+        state = .idle
+    }
+
+    /// Abandons the current phase and moves on to the one that would follow it, left idle until the
+    /// user starts it. A skipped focus session doesn't count toward the long break.
+    mutating func skip() {
+        guard state != .idle else { return }
+        let next = nextPhase
+        if next == .longBreak || phase == .longBreak {
+            completedFocusSessions = 0
+        }
+        phase = next
         state = .idle
     }
 
@@ -107,6 +132,9 @@ struct PomodoroTimer: Codable, Equatable, Sendable {
         let next = nextPhase
         if phase == .focus {
             completedFocusSessions = next == .longBreak ? 0 : completedFocusSessions + 1
+        } else if phase == .longBreak {
+            // A long break picked by hand also starts a fresh round of focus sessions.
+            completedFocusSessions = 0
         }
         phase = next
         state = .idle

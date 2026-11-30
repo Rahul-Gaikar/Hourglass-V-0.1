@@ -28,8 +28,8 @@ struct HourglassSpin: Sendable {
 
     var isHeld: Bool { lastTouchAngle != nil }
 
-    /// Follows a finger at `touch`, turning around `centre`. Returns `true` once it has been turned a
-    /// full half turn, at which point the caller should `release`.
+    /// Follows a finger at `touch`, turning around `centre`. Returns `true` while it's turned a full
+    /// half turn; it stays there until `release`, which then starts the session without turning further.
     mutating func track(touch: CGPoint, around centre: CGPoint) -> Bool {
         let dx = touch.x - centre.x
         let dy = touch.y - centre.y

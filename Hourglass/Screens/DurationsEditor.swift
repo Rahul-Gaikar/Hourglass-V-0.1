@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Edits the pomodoro durations: wheels for the minutes (the system ticks a haptic per step) and a
-/// stepper for how often a long break comes round. Shown in the controls sheet.
+/// stepper for how often a long break comes round. Shown in the durations sheet.
 struct DurationsEditor: View {
     @Binding var settings: PomodoroSettings
     /// Shown as a note when edits will wait for the current session to end.

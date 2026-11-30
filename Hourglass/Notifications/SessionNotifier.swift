@@ -8,12 +8,15 @@ protocol SessionNotifying: AnyObject {
     /// Replaces any pending alert with one that fires at `endDate`.
     func scheduleSessionEnd(at endDate: Date, alert: SessionAlert)
     func cancelSessionEnd()
+    /// Asks for permission to alert, if it hasn't been answered yet. Scheduling asks too.
+    func requestPermission() async
 }
 
 /// Local notifications through `UNUserNotificationCenter`.
 ///
-/// Permission is requested the first time a session is scheduled rather than at launch. If it's
-/// refused, scheduling quietly does nothing and the timer works the same.
+/// Permission is requested from the welcome card, upright, before the first flip; scheduling asks
+/// too in case that was skipped. If it's refused, scheduling quietly does nothing and the timer
+/// works the same.
 @MainActor
 final class SessionNotifier: SessionNotifying {
     private static let identifier = "session-end"
@@ -43,6 +46,10 @@ final class SessionNotifier: SessionNotifying {
             // beyond the alert not appearing.
             UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
         }
+    }
+
+    func requestPermission() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
     func cancelSessionEnd() {
