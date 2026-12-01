@@ -73,7 +73,10 @@ struct PickerWheel: View {
     }
 
     private static func scale(at distance: Double) -> CGFloat {
-        CGFloat(1 - 0.42 * min(distance, 1) - 0.1 * max(0, min(distance, 3) - 1))
+        // Split up: as one expression inside `CGFloat(...)` the type checker gave up on it.
+        let nearShrink: Double = 0.42 * min(distance, 1)
+        let farShrink: Double = 0.1 * max(0, min(distance, 3) - 1)
+        return CGFloat(1 - nearShrink - farShrink)
     }
 
     private static func opacity(at distance: Double) -> Double {
