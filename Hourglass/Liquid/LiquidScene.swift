@@ -43,11 +43,13 @@ struct LiquidScene: Sendable {
     /// Which way the liquid falls, in the vessel's own drawing coordinates (y down).
     private var downDirection: CGVector {
         // Perpendicular to the sloshing surface, then undone by however far the vessel is spun.
-        let level = CGVector(dx: -sin(frame.angle), dy: cos(frame.angle))
+        // Kept in `Double` throughout: mixing in `CGFloat` makes `sin`/`cos` ambiguous.
+        let levelX = -sin(frame.angle)
+        let levelY = cos(frame.angle)
         let turn = -spin
         return CGVector(
-            dx: level.dx * cos(turn) - level.dy * sin(turn),
-            dy: level.dx * sin(turn) + level.dy * cos(turn)
+            dx: levelX * cos(turn) - levelY * sin(turn),
+            dy: levelX * sin(turn) + levelY * cos(turn)
         )
     }
 
