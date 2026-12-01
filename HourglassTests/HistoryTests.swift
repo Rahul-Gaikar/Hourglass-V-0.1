@@ -39,11 +39,6 @@ struct HistorySummaryTests {
         #expect(HistorySummary.describe(one) == "1 session · 25 min")
         #expect(HistorySummary.describe(four) == "4 sessions · 100 min")
     }
-
-    @Test func todayButtonShowsTheCountOnceThereIsOne() {
-        #expect(TodayHistoryButton.title(todayCount: 0) == "History")
-        #expect(TodayHistoryButton.title(todayCount: 3) == "3 today")
-    }
 }
 
 @MainActor

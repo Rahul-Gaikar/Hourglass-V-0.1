@@ -6,6 +6,8 @@ import SwiftUI
 /// clipped concentric with the container (the display, when full screen) so the glass meets the
 /// screen's own rounded corners.
 struct HourglassView: View {
+    private static let minimumCornerRadius: CGFloat = 34
+
     let progress: Double
     let isFlowing: Bool
     let palette: LiquidPalette
@@ -15,6 +17,9 @@ struct HourglassView: View {
     /// Extra turn while being spun by hand, in radians (clockwise).
     var spin: Double = 0
     var profile: HourglassProfile = .standard
+    /// Points the glass is drawn in from every edge (the ready-to-spin cue). Its corners stay
+    /// concentric with the screen's, so it reads as a smaller copy of the display.
+    var inset: CGFloat = 0
 
     var body: some View {
         let scene = LiquidScene(
@@ -31,6 +36,7 @@ struct HourglassView: View {
             let sidewaysFit = size.height > 0 ? min(1, size.width / size.height) : 1
             let scale = 1 - (1 - sidewaysFit) * abs(sin(spin))
             vessel(scene)
+                .padding(inset)
                 .rotationEffect(.radians((isTurnedOver ? .pi : 0) + spin))
                 .scaleEffect(scale)
         }
@@ -61,7 +67,10 @@ struct HourglassView: View {
                 lineWidth: 1
             )
         }
-        .clipShape(ConcentricRectangle())
+        // Concentric with the display's corners; the minimum keeps them rounded when the glass is
+        // drawn in or turned, where there's no screen corner to follow.
+        .clipShape(
+            ConcentricRectangle(corners: .concentric(minimum: .fixed(Self.minimumCornerRadius)), isUniform: true))
     }
 }
 

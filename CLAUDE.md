@@ -52,8 +52,9 @@ TODO — record each choice with a one-line reason in the decision log (§7).
 ```
 project.yml            # XcodeGen spec (targets, settings, schemes)
 Hourglass/App/         # app entry point
-Hourglass/Screens/     # full screens and panels (TimerScreen, DurationsPanel, HistoryPanel)
+Hourglass/Screens/     # the screen, its overlay and cards (TimerScreen, SessionOverlay, PlanCard, SessionControls, HistoryPanel)
 Hourglass/Timer/       # pomodoro state machine + settings (pure, no UI)
+Hourglass/Onboarding/  # what's been taught and tried: welcome card + one-time gesture hints (pure, no UI)
 Hourglass/Liquid/      # hourglass geometry, slosh physics, Canvas renderer, glass view
 Hourglass/Motion/      # Core Motion gravity reader, flip detection
 Hourglass/Notifications/ # end-of-session local notification (behind a protocol for tests)
@@ -147,6 +148,35 @@ Applies to all code, whether written by a person or by Claude.
 
 Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
 
+- 2026-11-29 — Onboarding:
+  - Gestures are taught by using them, not with a tutorial. The first launch shows one welcome card: turn the phone over to start, it rings when a session ends, hints will follow.
+  - Continue asks for notification permission there, while the phone is upright. Asking on the first start meant the system prompt appeared on a flipped (portrait-locked) phone.
+  - Until the first flip, the idle time reads "Turn your phone over to start / or hold the glass and spin it".
+  - One hint at a time, in a glass capsule above the pull-up strip, only during the first few sessions. Using the gesture retires its hint: tap/pull up (sessions 1–3, 15–23 s in), pull up to plan (idle, after sessions 1–3), swipe for the wheels (idle, after sessions 2–5). The controls card notes the sideways pause and shake until the sideways pause is tried.
+  - Every gesture is also listed at the bottom of the Durations sheet.
+  - Progress is saved in UserDefaults (`OnboardingProgress`), so there's no schema change.
+  - Who: Rahul.
+
+- 2026-11-29 — Session planning:
+  - Between sessions, a tap or a pull up from the bottom opens the plan card, the same spot as the running card. It replaces the old idle sheet; durations moved to a sheet opened from it.
+  - A plan is a length (1, 1.5, 2, 3 or 4 h) turned into as many focus sessions as fit with the usual breaks, ending on focus. Each session still starts by turning the hourglass over.
+  - Progress counts completed focus sessions only, so picking a mode by hand or skipping doesn't put it out of step. Changing durations recounts the plan and keeps what's done.
+  - The plan is saved with the current session in UserDefaults, not SwiftData. Keeping finished plans in history would need a schema change, so it waits until Dinkar has agreed.
+  - History opens from the Today row on either card. The left-edge swipe is gone: it clashed with the left-to-right swipe for the mode wheel.
+  - Who: Rahul.
+
+- 2026-11-29 — Running session controls:
+  - A tap while running shows the time for 4 s instead of pausing.
+  - Pulling up from the bottom opens a glass card with Restart, Pause/Resume, Skip and today's summary. Skip doesn't record the session or count it toward the long break. The Sound and Haptics buttons from the mockup are left out until they do something.
+  - Laying the phone on its side pauses a running session (`SidewaysDetector`, held 0.3 s), and the liquid may then settle along the side of the bulbs. Standing it upright again resumes, but only if turning sideways was what paused it.
+  - Two landscape layouts are under consideration: `SidewaysPausedLabels.layout`.
+  - The time, card and landscape labels live in `SessionOverlay`, which turns 180° with a flipped hourglass so it reads correctly and "bottom" follows the user's thumb.
+  - Who: Rahul.
+
+- 2026-11-28 — Hold to spin: once a hold is recognised the glass draws in 24 pt from every edge, with its corners kept concentric with the screen (minimum 34 pt), until the turn lands. A turn taken all the way round waits for the finger to lift, then starts in place. The shrink is a per-frame spring inside the `TimelineView` (`GlassTuning`), never a SwiftUI animation: an implicit animation there also animated the rotation reset and looked like a second flip — Rahul.
+
+- 2026-11-28 — Idle swipe pickers: on an idle hourglass, swiping right-to-left slides the glass aside and opens a timer wheel for the current mode; left-to-right opens a mode wheel (Long break · Focus · Short break). Swipe back (or tap off the wheel) to close. The glass follows the finger, and choices apply as each wheel settles. The neck narrows for longer sessions (`HourglassProfile.neckHalfWidth(forMinutes:)`, 25 min = the classic neck), and both neck and colour ease frame by frame (`GlassTuning`). Short break is blue and long break purple. Picking a long break by hand starts a fresh round of focus sessions. Work happens on branch `ux/idle-swipe-pickers` — Rahul.
+
 - 2026-11-28 — Signing: `DEVELOPMENT_TEAM` in `project.yml` is Dinkar's Personal Team (`7GD93R7968`) so the app can run on a physical iPhone. Rahul must set his own team locally (or switch to a shared team) before running on a device — Dinkar.
 
 - 2026-11-20 — Full-bleed hourglass: the glass fills the display edge to edge and is clipped with `ConcentricRectangle` so it follows the iPhone's rounded screen corners; the screen ignores the safe area *before* the flip rotation (so it turns around the display's centre) and the time/controls get the same clearance at both ends. Durations use native wheel pickers (system haptic ticks); controls and panels play `sensoryFeedback` — immersive, native feel — Dinkar.
@@ -177,5 +207,8 @@ Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
   fails even though both print as 1500. Non-optional comparisons infer `Double` and are fine.
 - `Shared/` is compiled into two targets — keep it free of app-only types (e.g. `PomodoroTimer`). App-only
   conveniences on shared types go in the app (see `Hourglass/LiveActivity/PomodoroTimer+Activity.swift`).
+- On the glass, a `TapGesture` chained after the hold-to-spin (`.exclusively(before:)`) never fires: the long press keeps the touch. The tap is attached with `.simultaneousGesture` and ignores touches that turned out to be a hold or a swipe.
+- The Simulator has no motion sensors, so to see the sideways pause there, temporarily return a sideways `Gravity` from `MotionProvider.gravity`. Don't commit that.
+- To see the welcome card and hints again without reinstalling, use "Reset onboarding (debug only)" at the bottom of the Durations sheet. It's compiled out of release builds and keeps history; the system remembers the notification answer, so only a reinstall shows that prompt again.
 - `HourglassWidgets/Info.plist` is generated by XcodeGen from `project.yml` and git-ignored.
 - Signing: set `DEVELOPMENT_TEAM` in `project.yml` once we have the team ID (it isn't a secret).

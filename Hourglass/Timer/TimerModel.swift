@@ -12,6 +12,8 @@ final class TimerModel {
     private struct SavedSession: Codable {
         var timer: PomodoroTimer
         var isTurnedOver: Bool
+        /// Missing in sessions saved before plans existed, which decode as having none.
+        var plan: SessionPlan?
     }
 
     private(set) var timer: PomodoroTimer
@@ -20,6 +22,9 @@ final class TimerModel {
     private(set) var settings: PomodoroSettings
     /// Whether the hourglass is currently drawn upside down, because the phone was turned over to start.
     private(set) var isTurnedOver = false
+    /// The block of focus time being worked through, if one was planned. Kept once complete so the
+    /// screen can say so, until a new plan is picked or the next session starts.
+    private(set) var plan: SessionPlan?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notifier: any SessionNotifying
@@ -51,9 +56,18 @@ final class TimerModel {
             }
             self.timer = timer
             self.isTurnedOver = saved.isTurnedOver
+            self.plan = saved.plan
+            if self.plan?.isComplete == false {
+                self.plan?.refit(to: settings)
+            }
         } else {
             self.timer = PomodoroTimer(settings: settings)
         }
+    }
+
+    /// Asks for permission to ring when a session ends; the welcome card calls it before the first flip.
+    func requestAlertPermission() async {
+        await notifier.requestPermission()
     }
 
     /// Whether changed settings will wait for the current session to end.
@@ -65,7 +79,34 @@ final class TimerModel {
         guard newSettings != settings else { return }
         settings = newSettings
         saveSettings()
+        if plan?.isComplete == false {
+            plan?.refit(to: newSettings)
+        }
         applySettingsIfIdle()
+        saveSession()
+    }
+
+    /// Chooses the phase the next session starts in. Ignored unless idle.
+    func selectPhase(_ phase: SessionPhase, at now: Date = .now) {
+        guard timer.state == .idle, timer.phase != phase else { return }
+        timer.select(phase)
+        syncOutsideViews(at: now)
+    }
+
+    /// Plans `minutes` of focus and breaks, starting a fresh round with focus. Each session is still
+    /// started by the user. Ignored unless idle.
+    func startPlan(minutes: Int, at now: Date = .now) {
+        guard timer.state == .idle else { return }
+        timer.startNewRound()
+        plan = SessionPlan(targetMinutes: minutes, settings: settings)
+        syncOutsideViews(at: now)
+    }
+
+    /// Goes back to sessions without an end in sight.
+    func endPlan(at now: Date = .now) {
+        guard plan != nil else { return }
+        plan = nil
+        syncOutsideViews(at: now)
     }
 
     /// Starts or resumes when stopped, pauses when running.
@@ -73,9 +114,40 @@ final class TimerModel {
         if timer.isRunning {
             timer.pause(at: now)
         } else {
-            timer.start(at: now)
+            startTimer(at: now)
         }
         scheduleCompletion(from: now)
+        syncOutsideViews(at: now)
+    }
+
+    /// Freezes a running session. Does nothing otherwise.
+    func pause(at now: Date = .now) {
+        guard timer.isRunning else { return }
+        toggle(at: now)
+    }
+
+    /// Continues a paused session. Does nothing otherwise.
+    func resume(at now: Date = .now) {
+        guard case .paused = timer.state else { return }
+        toggle(at: now)
+    }
+
+    /// Starts the current session again from a full top bulb, using the latest durations.
+    func restart(at now: Date = .now) {
+        guard timer.state != .idle else { return }
+        timer.reset()
+        applySettingsIfIdle()
+        timer.start(at: now)
+        scheduleCompletion(from: now)
+        syncOutsideViews(at: now)
+    }
+
+    /// Ends the current session early, without recording it, and readies the next one.
+    func skip(at now: Date = .now) {
+        guard timer.state != .idle else { return }
+        timer.skip()
+        completionTask?.cancel()
+        applySettingsIfIdle()
         syncOutsideViews(at: now)
     }
 
@@ -85,7 +157,7 @@ final class TimerModel {
     func flip(at now: Date = .now) {
         guard timer.state == .idle else { return }
         isTurnedOver.toggle()
-        timer.start(at: now)
+        startTimer(at: now)
         scheduleCompletion(from: now)
         syncOutsideViews(at: now)
     }
@@ -101,10 +173,21 @@ final class TimerModel {
     func refresh(at now: Date = .now) {
         if let completed = timer.completeIfFinished(at: now) {
             history?.record(completed)
+            if completed.phase == .focus {
+                plan?.recordFocus()
+            }
         }
         applySettingsIfIdle()
         scheduleCompletion(from: now)
         syncOutsideViews(at: now)
+    }
+
+    /// Starting a session after a finished plan goes back to sessions without a plan.
+    private func startTimer(at now: Date) {
+        if timer.state == .idle, plan?.isComplete == true {
+            plan = nil
+        }
+        timer.start(at: now)
     }
 
     /// Keeps everything shown outside the app in step with the timer: the Live Activity while a
@@ -155,7 +238,7 @@ final class TimerModel {
     }
 
     private func saveSession() {
-        let saved = SavedSession(timer: timer, isTurnedOver: isTurnedOver)
+        let saved = SavedSession(timer: timer, isTurnedOver: isTurnedOver, plan: plan)
         // As with settings: if encoding ever failed, the previous save is kept.
         guard let data = try? JSONEncoder().encode(saved) else { return }
         defaults.set(data, forKey: Self.sessionKey)

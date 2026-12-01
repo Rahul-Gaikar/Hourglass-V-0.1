@@ -32,26 +32,29 @@ struct Gravity: Equatable, Sendable {
 struct SloshModel: Sendable {
     /// The surface never tilts past this, which also keeps an upside-down phone from spinning the liquid.
     static let maxAngle = Double.pi / 3
+    /// The limit while the hourglass lies on its side (paused, no stream), so the liquid can settle
+    /// along the side of each bulb.
+    static let lyingDownAngle = Double.pi / 2
 
     var stiffness = 55.0
     var damping = 6.5
     private(set) var angle = 0.0
     private(set) var velocity = 0.0
 
-    /// Advances the simulation by `seconds` toward the surface angle `target`.
-    mutating func step(toward target: Double, seconds: Double) {
+    /// Advances the simulation by `seconds` toward the surface angle `target`, tilting no further than `limit`.
+    mutating func step(toward target: Double, seconds: Double, limit: Double = maxAngle) {
         // Cap the step so a dropped frame or a return from the background can't make the spring explode.
         let dt = seconds.clamped(to: 0...(1.0 / 30))
         guard dt > 0 else { return }
-        let goal = target.clamped(to: -Self.maxAngle...Self.maxAngle)
+        let goal = target.clamped(to: -limit...limit)
         let acceleration = -stiffness * (angle - goal) - damping * velocity
         velocity += acceleration * dt
-        angle = (angle + velocity * dt).clamped(to: -Self.maxAngle...Self.maxAngle)
+        angle = (angle + velocity * dt).clamped(to: -limit...limit)
     }
 
     /// Jumps straight to `target` with no motion (used when Reduce Motion is on).
-    mutating func settle(at target: Double) {
-        angle = target.clamped(to: -Self.maxAngle...Self.maxAngle)
+    mutating func settle(at target: Double, limit: Double = maxAngle) {
+        angle = target.clamped(to: -limit...limit)
         velocity = 0
     }
 

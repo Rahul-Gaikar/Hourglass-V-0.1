@@ -13,8 +13,8 @@ struct PomodoroSettings: Codable, Equatable, Sendable {
     var longBreakMinutes = 15
     var sessionsBeforeLongBreak = 4
 
-    /// Length of `phase` in seconds.
-    func duration(for phase: SessionPhase) -> TimeInterval {
+    /// Length of `phase` in whole minutes, within `minuteRange`.
+    func minutes(for phase: SessionPhase) -> Int {
         let minutes: Int
         switch phase {
         case .focus:
@@ -24,7 +24,24 @@ struct PomodoroSettings: Codable, Equatable, Sendable {
         case .longBreak:
             minutes = longBreakMinutes
         }
-        return TimeInterval(minutes.clamped(to: Self.minuteRange) * 60)
+        return minutes.clamped(to: Self.minuteRange)
+    }
+
+    mutating func setMinutes(_ minutes: Int, for phase: SessionPhase) {
+        let minutes = minutes.clamped(to: Self.minuteRange)
+        switch phase {
+        case .focus:
+            focusMinutes = minutes
+        case .shortBreak:
+            shortBreakMinutes = minutes
+        case .longBreak:
+            longBreakMinutes = minutes
+        }
+    }
+
+    /// Length of `phase` in seconds.
+    func duration(for phase: SessionPhase) -> TimeInterval {
+        TimeInterval(minutes(for: phase) * 60)
     }
 
     /// Number of focus sessions that earn a long break.

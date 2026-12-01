@@ -18,6 +18,14 @@ struct HourglassProfile: Sendable {
         self.fillRatio = fillRatio.clamped(to: 0.05...0.95)
     }
 
+    /// The neck for a session of `minutes`: the longer the session, the narrower the neck, so the
+    /// liquid looks like it trickles through more slowly. 25 minutes gives the classic neck.
+    /// Fractional minutes are allowed so the glass can follow a picker mid-drag.
+    static func neckHalfWidth(forMinutes minutes: Double) -> Double {
+        let minutes = max(minutes, 0.5)
+        return (0.05 * pow(25 / minutes, 0.6)).clamped(to: 0.018...0.2)
+    }
+
     /// Narrow at the neck, opening into a rounded bulb that is widest (and flat-walled) at its far end.
     /// Concave in `t`, so each bulb is convex, which `LiquidLevel` relies on.
     func halfWidth(at t: Double) -> Double {
