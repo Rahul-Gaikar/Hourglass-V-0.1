@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The hourglass fills a plain black screen. While a session runs nothing else is shown: a tap shows
-/// the time for a moment, pulling up from the bottom brings up the session controls, and laying the
+/// the time for a moment, pulling up anywhere brings up the session controls, and laying the
 /// phone on its side pauses until it's stood upright again. Hold and spin the hourglass (or turn the
-/// phone over) to start, and shake to reset. Between sessions, a tap or a pull up from the bottom
-/// brings up the plan card, swiping right-to-left opens the timer picker and left-to-right the mode
-/// picker. Both cards open the history from their Today row.
+/// phone over) to start, and shake to reset. Between sessions, a tap or a pull up brings up the plan
+/// card, swiping right-to-left opens the timer picker and left-to-right the mode picker. Both cards
+/// open the history from their Today row. Every gesture works anywhere on the screen (`ScreenTouch`).
 struct TimerScreen: View {
     /// How often to check for a flip or a shake. Well above human speed, far below the frame rate.
     private static let motionCheckInterval = Duration.milliseconds(50)
@@ -29,6 +29,28 @@ struct TimerScreen: View {
     @State private var timeHideTask: Task<Void, Never>?
     /// The card pulled up from the bottom: the plan between sessions, the controls during one.
     @State private var isShowingSessionControls = false
+    /// How far a pull up has dragged the card open (or a drag on the card has dragged it closed).
+    @State private var controlsDrag: CGFloat = 0
+    /// The finger on the screen, while there is one, and what it has turned out to be.
+    @State private var touch: ScreenTouch?
+    /// Where that finger is, in global coordinates.
+    @State private var touchLocation = CGPoint.zero
+    /// Times the hold: shows the ring, then makes the glass ready to spin.
+    @State private var holdTask: Task<Void, Never>?
+    /// The ring is drawing round a held finger.
+    @State private var isShowingHoldRing = false
+    /// When the finger that the lens is drawn for landed; the lens stays on screen (finishing its
+    /// exit) until this is cleared.
+    @State private var ringStart: Date?
+    /// When that finger lifted, if it has.
+    @State private var ringReleasedAt: Date?
+    @State private var ringCleanup: Task<Void, Never>?
+    /// 0...1: how far everything but the glass has faded while the hold builds (the screen going quiet).
+    @State private var holdQuiet: Double = 0
+    /// Where the ring layer sits on screen, so the ring can be centred on the finger exactly.
+    @State private var ringLayerOrigin = CGPoint.zero
+    /// Lets the screen tidy up if the system cancels a touch without ending it.
+    @GestureState private var isTouching = false
     @State private var spin = HourglassSpin()
     /// The press-and-hold that starts a spin has been recognised.
     @State private var isHoldingSpin = false
@@ -68,6 +90,7 @@ struct TimerScreen: View {
     var body: some View {
         ZStack(alignment: .leading) {
             interactiveHourglass
+            holdRingLayer
             sessionOverlay
             panelLayer
             historyLayer
@@ -158,9 +181,10 @@ struct TimerScreen: View {
     private var interactiveHourglass: some View {
         liveHourglass
             .contentShape(.rect)
-            .gesture(spinGesture.exclusively(before: panelSwipeGesture), isEnabled: canSpin)
-            // Alongside rather than chained after the hold and the swipe, which kept the touch from it.
-            .simultaneousGesture(TapGesture().onEnded(handleTap))
+            .gesture(screenGesture, isEnabled: onboarding.hasWelcomed && !isTurningOver)
+            .onChange(of: isTouching) { _, isTouching in
+                if !isTouching, touch != nil { touchCancelled() }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Hourglass")
             .accessibilityValue(accessibilityStatus)
@@ -177,13 +201,12 @@ struct TimerScreen: View {
             model: model,
             isShowingTime: isShowingTime,
             isShowingControls: $isShowingSessionControls,
-            headerOpacity: max(0, 1 - abs(panelReveal) * 2.5),
+            headerOpacity: max(0, 1 - abs(panelReveal) * 2.5) * (1 - Self.quietDimming * quietness),
             isLyingDown: isLyingDown,
             resumesWhenUpright: isPausedSideways,
             isRightEdgeDown: isRightEdgeDown,
             onboarding: onboarding,
-            allowsPlanCard: onboarding.hasWelcomed && visiblePanel == nil && !isTurningOver && !isHoldingSpin,
-            onTap: handleTap,
+            allowsPlanCard: allowsPlanCard,
             onPickPlan: pickPlan,
             onDurations: {
                 draftSettings = model.settings
@@ -193,13 +216,37 @@ struct TimerScreen: View {
             onHistory: {
                 setSessionControls(false)
                 setHistory(true)
-            }
+            },
+            controlsDrag: $controlsDrag
         )
+    }
+
+    /// Between sessions the plan card can be pulled up, except while a picker is out or the glass is
+    /// held or turning.
+    private var allowsPlanCard: Bool {
+        onboarding.hasWelcomed && visiblePanel == nil && !isTurningOver && !isHoldingSpin
+    }
+
+    /// How much of the time and words fade while a hold builds.
+    private static let quietDimming = 0.85
+
+    /// The screen stays quiet from the hold until the turned glass lands and the session starts.
+    private var quietness: Double {
+        isTurningOver ? 1 : holdQuiet
+    }
+
+    /// A pull up would bring up a card: the session controls, or the plan between sessions. Not while
+    /// the phone lies on its side, where the overlay shows only the paused labels.
+    private var canPullUp: Bool {
+        let isInSession = model.timer.state != .idle
+        let showsSideways = isLyingDown && !model.timer.isRunning && isInSession
+        return !showsSideways && (isInSession || allowsPlanCard)
     }
 
     private var feedback: Feedback {
         Feedback(
             isRunning: model.timer.isRunning,
+            isShowingHoldRing: isShowingHoldRing,
             isHoldingSpin: isHoldingSpin,
             isFullyTurned: isFullyTurned,
             isShowingHistory: isShowingHistory,
@@ -211,6 +258,7 @@ struct TimerScreen: View {
     /// Haptics for the screen's state changes.
     private struct Feedback: ViewModifier {
         let isRunning: Bool
+        let isShowingHoldRing: Bool
         let isHoldingSpin: Bool
         let isFullyTurned: Bool
         let isShowingHistory: Bool
@@ -222,7 +270,12 @@ struct TimerScreen: View {
                 .sensoryFeedback(trigger: isRunning) { _, isRunning -> SensoryFeedback? in
                     isRunning ? .start : .stop
                 }
-                .sensoryFeedback(.impact(weight: .light), trigger: isHoldingSpin) { _, isHolding in isHolding }
+                // A soft tap as the ring starts round a held finger, a firmer one when it closes and
+                // the glass is ready to spin.
+                .sensoryFeedback(.impact(weight: .light, intensity: 0.5), trigger: isShowingHoldRing) { _, isShowing in
+                    isShowing
+                }
+                .sensoryFeedback(.impact(weight: .medium), trigger: isHoldingSpin) { _, isHolding in isHolding }
                 // A firmer click when the glass reaches the end of its turn: let go to start.
                 .sensoryFeedback(.impact(weight: .medium), trigger: isFullyTurned) { _, isTurned in isTurned }
                 .sensoryFeedback(.selection, trigger: isShowingHistory)
@@ -239,18 +292,20 @@ struct TimerScreen: View {
         let reveal = panelReveal
         return TimelineView(.animation) { context in
             let now = context.date
-            let frame = simulation.advance(
-                to: now,
-                gravity: orientedGravity,
-                reduceMotion: reduceMotion,
-                isLyingDown: isLyingDown && !timer.isRunning
-            )
             let look = tuning.advance(
                 neckTarget: HourglassProfile.neckHalfWidth(forMinutes: shownMinutes),
                 colourTarget: shownPalettePosition,
                 readinessTarget: isReadyToSpin ? 1 : 0,
                 at: now,
                 reduceMotion: reduceMotion
+            )
+            let frame = simulation.advance(
+                to: now,
+                gravity: orientedGravity,
+                reduceMotion: reduceMotion,
+                isLyingDown: isLyingDown && !timer.isRunning,
+                // Drawing in moves the glass away from the user; the liquid trails it.
+                depth: look.readiness
             )
             HourglassView(
                 progress: timer.liquidProgress(at: now),
@@ -266,6 +321,36 @@ struct TimerScreen: View {
         }
         .scaleEffect(1 + 0.4 * abs(reveal))
         .offset(x: CGFloat(reveal) * screenFrame.width * 0.32)
+    }
+
+    /// The ring round a finger held on the idle glass, in the colour of the session it will start.
+    private var holdRingLayer: some View {
+        TimelineView(.animation(paused: ringStart == nil)) { context in
+            if let ringStart {
+                let look = ScreenTouch.ring(
+                    heldFor: context.date.timeIntervalSince(ringStart),
+                    releasedAfter: ringReleasedAt?.timeIntervalSince(ringStart)
+                )
+                HoldRing(
+                    progress: look.progress,
+                    opacity: look.opacity,
+                    scale: look.scale,
+                    colour: LiquidPalette.forPhase(model.timer.phase).surface
+                )
+                .position(x: touchLocation.x - ringLayerOrigin.x, y: touchLocation.y - ringLayerOrigin.y)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Measured rather than assumed: the touch is in global coordinates, and this layer needn't
+        // start at the top of the screen.
+        .onGeometryChange(for: CGPoint.self) {
+            $0.frame(in: .global).origin
+        } action: {
+            ringLayerOrigin = $0
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var accessibilityStatus: String {
@@ -327,26 +412,150 @@ struct TimerScreen: View {
     private func setSessionControls(_ isShowing: Bool) {
         withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.12)) {
             isShowingSessionControls = isShowing
+            controlsDrag = 0
         }
     }
 
-    private var spinGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.3)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-            .onChanged { value in
-                guard case .second(true, let drag) = value, !isTurningOver else { return }
-                isHoldingSpin = true
-                guard let drag else { return }
-                let centre = CGPoint(x: screenFrame.midX, y: screenFrame.midY)
-                // Turned all the way over, the glass waits there until the finger lifts, then
-                // starts in place rather than being turned again.
-                isFullyTurned = spin.track(touch: drag.location, around: centre)
+    /// Every touch on the screen: a hold readies the glass to spin, a sideways drag opens a picker,
+    /// a drag up pulls up the card, and a quick lift is a tap, wherever on the screen they start.
+    private var screenGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($isTouching) { _, isTouching, _ in isTouching = true }
+            .onChanged(touchChanged)
+            .onEnded(touchEnded)
+    }
+
+    /// Towards the top of what the user is reading, which is screen-down once the glass is turned over.
+    private func upward(_ translation: CGSize) -> CGFloat {
+        model.isTurnedOver ? translation.height : -translation.height
+    }
+
+    private func touchChanged(_ value: DragGesture.Value) {
+        if touch == nil {
+            // Timed by the clock the ring is drawn against, not the event's own timestamp, which
+            // needn't share its reference.
+            touch = ScreenTouch(start: .now)
+            if canSpin {
+                holdTask = Task { await timeHold() }
             }
-            .onEnded { _ in
-                if isHoldingSpin {
-                    releaseSpin()
-                }
+        }
+        touchLocation = value.location
+        guard var current = touch else { return }
+        let up = upward(value.translation)
+        let kind = current.moved(across: value.translation.width, up: up, canSwipe: canSpin, canPullUp: canPullUp)
+        touch = current
+
+        switch kind {
+        case .undecided:
+            break
+        case .hold:
+            guard isHoldingSpin, !isTurningOver else { return }
+            let centre = CGPoint(x: screenFrame.midX, y: screenFrame.midY)
+            // Turned all the way over, the glass waits there until the finger lifts, then
+            // starts in place rather than being turned again.
+            isFullyTurned = spin.track(touch: value.location, around: centre)
+        case .swipe:
+            if !isSwipingPanel {
+                cancelHold()
+                isSwipingPanel = true
+                syncWheels()
             }
+            panelDrag = value.translation.width
+        case .pullUp:
+            cancelHold()
+            controlsDrag = max(0, up)
+        case .ignored:
+            cancelHold()
+        }
+    }
+
+    private func touchEnded(_ value: DragGesture.Value) {
+        guard let ended = touch else { return }
+        touch = nil
+        cancelHold()
+        switch ended.kind {
+        case .undecided:
+            if ended.isTap(endedAt: .now, canHold: canSpin) {
+                handleTap()
+            }
+        case .hold:
+            if isHoldingSpin {
+                releaseSpin()
+            }
+        case .swipe:
+            isSwipingPanel = false
+            settlePanel(predictedTranslation: value.predictedEndTranslation.width)
+        case .pullUp:
+            let opens = ScreenTouch.pullUpOpens(
+                up: upward(value.translation),
+                predictedUp: upward(value.predictedEndTranslation)
+            )
+            setSessionControls(opens)
+        case .ignored:
+            break
+        }
+    }
+
+    /// The system took the touch away (a call, Control Centre) without ending it: put things back.
+    private func touchCancelled() {
+        let cancelled = touch
+        touch = nil
+        cancelHold()
+        switch cancelled?.kind {
+        case .hold where isHoldingSpin:
+            releaseSpin()
+        case .swipe:
+            isSwipingPanel = false
+            settlePanel(predictedTranslation: panelDrag)
+        case .pullUp:
+            setSessionControls(false)
+        default:
+            break
+        }
+    }
+
+    /// Lets the lens finish on its own: shrinking away if the hold hadn't completed, or growing out
+    /// with the glass if it had. Then takes it off screen.
+    private func releaseRing() {
+        guard let start = ringStart, ringReleasedAt == nil else { return }
+        let now = Date.now
+        ringReleasedAt = now
+        let lingers = ScreenTouch.ringLingers(releasedAfter: now.timeIntervalSince(start))
+        ringCleanup = Task {
+            try? await Task.sleep(for: .seconds(lingers))
+            guard !Task.isCancelled, ringStart == start else { return }
+            ringStart = nil
+            ringReleasedAt = nil
+        }
+    }
+
+    /// Shows the ring once the finger has stayed down a moment, then readies the glass to spin if it
+    /// stays down (and still) for the whole hold.
+    private func timeHold() async {
+        try? await Task.sleep(for: .seconds(ScreenTouch.ringDelay))
+        guard !Task.isCancelled, let current = touch, current.kind == .undecided else { return }
+        isShowingHoldRing = true
+        ringCleanup?.cancel()
+        ringStart = current.start
+        ringReleasedAt = nil
+        // Everything but the glass fades as the ring closes.
+        withAnimation(.easeIn(duration: ScreenTouch.holdDuration - ScreenTouch.ringDelay)) {
+            holdQuiet = 1
+        }
+        try? await Task.sleep(for: .seconds(ScreenTouch.holdDuration - ScreenTouch.ringDelay))
+        guard !Task.isCancelled, touch?.kind == .undecided, canSpin else { return }
+        touch?.recogniseHold()
+        isHoldingSpin = true
+    }
+
+    private func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        isShowingHoldRing = false
+        releaseRing()
+        if holdQuiet > 0 {
+            withAnimation(.easeOut(duration: 0.3)) { holdQuiet = 0 }
+        }
     }
 
     private func releaseSpin() {
@@ -461,25 +670,6 @@ struct TimerScreen: View {
             )
             .transition(.opacity)
         }
-    }
-
-    /// A horizontal swipe across the idle glass that drags a picker open.
-    private var panelSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 16, coordinateSpace: .global)
-            .onChanged { value in
-                if !isSwipingPanel {
-                    // Leave mostly vertical drags alone.
-                    guard abs(value.translation.width) > abs(value.translation.height) * 1.2 else { return }
-                    isSwipingPanel = true
-                    syncWheels()
-                }
-                panelDrag = value.translation.width
-            }
-            .onEnded { value in
-                guard isSwipingPanel else { return }
-                isSwipingPanel = false
-                settlePanel(predictedTranslation: value.predictedEndTranslation.width)
-            }
     }
 
     /// Puts both wheels on the current choices before a picker is shown.

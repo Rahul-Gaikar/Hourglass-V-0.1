@@ -23,20 +23,18 @@ struct SessionOverlay: View {
     let onboarding: OnboardingProgress
     /// Between sessions the plan card can be pulled up (not while a picker is out or the glass is turning).
     let allowsPlanCard: Bool
-    /// A tap on the pull-up strip counts as a tap on the glass.
-    let onTap: () -> Void
     let onPickPlan: (_ minutes: Int?) -> Void
     let onDurations: () -> Void
     let onStart: () -> Void
     let onHistory: () -> Void
 
+    /// Upward travel while pulling the card open (from anywhere on the screen, so the screen tracks
+    /// it), or downward travel while dragging it closed.
+    @Binding var controlsDrag: CGFloat
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Upward travel while pulling the card open, or downward travel while dragging it closed.
-    @State private var controlsDrag: CGFloat = 0
     @State private var cardHeight: CGFloat = 300
 
-    /// Height of the strip along the bottom that the card is pulled up from.
-    private static let pullStripHeight: CGFloat = 120
     /// Gap between the card and the screen's edges.
     private static let cardMargin: CGFloat = 8
 
@@ -153,7 +151,7 @@ struct SessionOverlay: View {
 
     // MARK: - Hints
 
-    /// A one-time hint just above the pull-up strip, out of the way of the time and the card.
+    /// A one-time hint near the bottom, out of the way of the time and the card.
     private func hintLayer(clearance: CGFloat) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let hint = onboarding.hint(for: timer, at: context.date)
@@ -202,16 +200,6 @@ struct SessionOverlay: View {
                 .allowsHitTesting(isShowingControls)
                 .accessibilityHidden(true)
 
-            if !isShowingControls {
-                Color.clear
-                    .frame(height: Self.pullStripHeight)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(.rect)
-                    .onTapGesture(perform: onTap)
-                    .gesture(openDrag)
-                    .accessibilityHidden(true)
-            }
-
             card
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.height
@@ -252,17 +240,6 @@ struct SessionOverlay: View {
                 onHistory: onHistory
             )
         }
-    }
-
-    private var openDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { controlsDrag = max(0, -$0.translation.height) }
-            .onEnded { value in
-                let opens =
-                    -value.translation.height > cardHeight / 3
-                    || -value.predictedEndTranslation.height > cardHeight / 2
-                setControls(opens)
-            }
     }
 
     private var closeDrag: some Gesture {
