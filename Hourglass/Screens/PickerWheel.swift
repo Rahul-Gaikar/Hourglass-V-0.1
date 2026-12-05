@@ -8,7 +8,8 @@ struct WheelRow: Equatable, Sendable {
 }
 
 /// A vertical wheel of large labels drawn around a fractional `position`: the centred row is big and
-/// bright on a glass plate, its neighbours shrink and fade. Animatable, so a snap between rows
+/// bright, its neighbours shrink and fade. Nothing is drawn behind the centred row: size and
+/// brightness alone mark the choice. Animatable, so a snap between rows
 /// glides through every row in between instead of cross-fading.
 @Animatable
 struct PickerWheel: View {
@@ -16,6 +17,7 @@ struct PickerWheel: View {
     @AnimatableIgnored let rows: [WheelRow]
     @AnimatableIgnored let rowHeight: CGFloat
     @AnimatableIgnored let fontSize: CGFloat
+    /// How wide each row's tap area is.
     @AnimatableIgnored let plateWidth: CGFloat
     @AnimatableIgnored let accent: Color
     @AnimatableIgnored let onSelect: (Int) -> Void
@@ -27,10 +29,6 @@ struct PickerWheel: View {
         let centre = Int(position.rounded()).clamped(to: 0...max(0, rows.count - 1))
         let visible = max(0, centre - Self.reach)...min(rows.count - 1, centre + Self.reach)
         ZStack {
-            Color.clear
-                .frame(width: plateWidth, height: rowHeight * 1.25)
-                .glassEffect(.regular, in: .rect(cornerRadius: rowHeight * 0.32))
-
             ForEach(visible, id: \.self) { index in
                 let distance = Double(index) - position
                 label(rows[index], closeness: max(0, 1 - abs(distance)))
