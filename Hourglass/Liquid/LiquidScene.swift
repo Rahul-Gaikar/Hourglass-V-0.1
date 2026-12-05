@@ -22,16 +22,23 @@ struct LiquidScene: Sendable {
         let ripple = CGFloat(frame.waveAmplitude) * rect.width * 0.02
         let topShare = profile.fillRatio * (1 - progress.clamped(to: 0...1))
         let bottomShare = profile.fillRatio * progress.clamped(to: 0...1)
+        // The liquid trailing the glass as it moves away (or back) climbs (or slips down) the near wall.
+        let heave = CGFloat(frame.heave) * rect.height
         let bottomPolygon = profile.bulbPolygon(.bottom, in: rect)
-        let bottomLevel = LiquidLevel.level(filling: bottomShare, of: bottomPolygon, down: down)
+        let bottomLevel = LiquidLevel.level(filling: bottomShare, of: bottomPolygon, down: down) - heave
 
+        let neck = CGPoint(x: rect.midX, y: rect.midY)
+        var isPouring = false
         if topShare > 0 {
             let polygon = profile.bulbPolygon(.top, in: rect)
-            let level = LiquidLevel.level(filling: topShare, of: polygon, down: down)
+            let level = LiquidLevel.level(filling: topShare, of: polygon, down: down) - heave
             fill(polygon, level: level, down: down, ripple: ripple, in: rect, context: context)
+            isPouring = isFlowing && LiquidStream.coversNeck(neck, level: level, down: down)
         }
-        if isFlowing, topShare > 0 {
-            drawStream(down: down, toLevel: bottomLevel, clippedTo: bottomPolygon, in: rect, context: context)
+        if isPouring {
+            drawStream(
+                from: neck, down: down, topShare: topShare, toLevel: bottomLevel, clippedTo: bottomPolygon,
+                in: rect, context: context)
         }
         if bottomShare > 0 {
             // The falling stream keeps the bottom surface gently disturbed.
@@ -91,34 +98,49 @@ struct LiquidScene: Sendable {
         layer.stroke(highlight, with: .color(.white.opacity(0.45)), lineWidth: 1.5)
     }
 
-    /// A thin stream falling from the neck along gravity into the bottom bulb.
+    /// The liquid pouring out of the neck into the bottom bulb: as wide as the opening where it
+    /// leaves the top bulb, narrowing as it falls (see `LiquidStream`), and thinning out as the top runs dry.
     private func drawStream(
+        from neck: CGPoint,
         down: CGVector,
+        topShare: Double,
         toLevel level: CGFloat,
         clippedTo polygon: [CGPoint],
         in rect: CGRect,
         context: GraphicsContext
     ) {
-        var layer = context
-        layer.clip(to: Path { $0.addLines(polygon) })
-
-        let neck = CGPoint(x: rect.midX, y: rect.midY)
+        // Half-widths are fractions of the glass's widest half-width, which is half the rect.
+        let neckWidth = CGFloat(profile.neckHalfWidth) * rect.width
+        let startWidth =
+            LiquidStream.opening(neckWidth: neckWidth, down: down) * CGFloat(LiquidStream.flow(topShare: topShare))
         // Overshoot a little so the stream disappears into the liquid rather than stopping at its surface.
         let length = max(0, level - LiquidLevel.dot(neck, down)) + 24
-        let end = CGPoint(x: neck.x + down.dx * length, y: neck.y + down.dy * length)
+        let outline = LiquidStream.outline(from: neck, down: down, length: length, startWidth: startWidth)
+        guard !outline.isEmpty else { return }
 
-        var stream = Path()
-        stream.move(to: neck)
-        stream.addLine(to: end)
-        layer.stroke(
-            stream,
+        var layer = context
+        layer.clip(to: Path { $0.addLines(polygon) })
+        let end = CGPoint(x: neck.x + down.dx * length, y: neck.y + down.dy * length)
+        // Leaves in the colour of the deep liquid it comes from and lands in the colour of the
+        // surface it falls into, so it joins both without a seam.
+        layer.fill(
+            Path { path in
+                path.addLines(outline)
+                path.closeSubpath()
+            },
             with: .linearGradient(
-                Gradient(colors: [palette.surface, palette.depth]),
+                Gradient(colors: [palette.depth, palette.surface]),
                 startPoint: neck,
                 endPoint: end
-            ),
-            style: StrokeStyle(lineWidth: max(2, CGFloat(profile.neckHalfWidth) * rect.width * 0.6), lineCap: .round)
+            )
         )
+
+        // A faint glint running down the middle, as light catches the falling liquid.
+        guard startWidth >= 4 else { return }
+        var glint = Path()
+        glint.move(to: neck)
+        glint.addLine(to: end)
+        layer.stroke(glint, with: .color(.white.opacity(0.18)), lineWidth: 1)
     }
 
     /// The point on the surface closest to the middle of the glass.

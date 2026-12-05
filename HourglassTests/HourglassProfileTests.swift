@@ -13,6 +13,27 @@ struct HourglassProfileTests {
         #expect(profile.halfWidth(at: 0.25) < profile.halfWidth(at: 0.75))
     }
 
+    @Test func wallsRunStraightThroughARoundedNeck() {
+        // Barely wider just past the neck: the walls meet it head-on rather than in a point.
+        #expect(profile.halfWidth(at: 0.01) - profile.halfWidth(at: 0) < 0.002)
+        // Then they curve away, opening faster the further out they go.
+        let near = profile.halfWidth(at: 0.05) - profile.halfWidth(at: 0)
+        let further = profile.halfWidth(at: 0.1) - profile.halfWidth(at: 0.05)
+        #expect(further > near)
+    }
+
+    @Test func outlineIsOnePieceWithNothingAcrossTheNeck() {
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let outline = profile.outline(in: rect)
+        // The middle of the neck is inside the glass, not on a line drawn across it.
+        #expect(outline.contains(CGPoint(x: rect.midX, y: rect.midY)))
+        var subpaths = 0
+        outline.cgPath.applyWithBlock { element in
+            if element.pointee.type == .moveToPoint { subpaths += 1 }
+        }
+        #expect(subpaths == 1)
+    }
+
     @Test func bulbsAreMirrorImages() {
         let rect = CGRect(x: 0, y: 0, width: 400, height: 800)
         let top = LiquidLevel.area(of: profile.bulbPolygon(.top, in: rect))

@@ -18,7 +18,8 @@ extension HourglassProfile {
         )
     }
 
-    /// One bulb as a convex polygon: up its right wall from the neck, then back down the left.
+    /// One bulb as a polygon, closed across the neck: up its right wall from the neck, then back down
+    /// the left. Used for the liquid; the glass itself is drawn with `outline(in:)`.
     func bulbPolygon(_ bulb: Bulb, in rect: CGRect) -> [CGPoint] {
         let samples = (0...Self.pointsPerSide).map { Double($0) / Double(Self.pointsPerSide) }
         return samples.map { point(t: $0, side: 1, bulb: bulb, in: rect) }
@@ -33,11 +34,20 @@ extension HourglassProfile {
         }
     }
 
-    /// The whole glass.
+    /// The whole glass as one piece: down the right wall from the top, through the neck, to the
+    /// bottom, then back up the left. Nothing is drawn across the neck, so the liquid can pass.
     func outline(in rect: CGRect) -> Path {
-        var path = bulbPath(.top, in: rect)
-        path.addPath(bulbPath(.bottom, in: rect))
-        return path
+        let samples = (0...Self.pointsPerSide).map { Double($0) / Double(Self.pointsPerSide) }
+        let downTheRight =
+            samples.reversed().map { point(t: $0, side: 1, bulb: .top, in: rect) }
+            + samples.dropFirst().map { point(t: $0, side: 1, bulb: .bottom, in: rect) }
+        let upTheLeft =
+            samples.reversed().map { point(t: $0, side: -1, bulb: .bottom, in: rect) }
+            + samples.dropFirst().map { point(t: $0, side: -1, bulb: .top, in: rect) }
+        return Path { path in
+            path.addLines(downTheRight + upTheLeft)
+            path.closeSubpath()
+        }
     }
 }
 

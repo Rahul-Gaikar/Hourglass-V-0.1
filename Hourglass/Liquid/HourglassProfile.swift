@@ -26,11 +26,19 @@ struct HourglassProfile: Sendable {
         return (0.05 * pow(25 / minutes, 0.6)).clamped(to: 0.018...0.2)
     }
 
+    /// How softly the waist curves, as a share of one bulb's height: roughly how far from the neck the
+    /// walls turn from running straight through it to opening out into the bulb.
+    static let waistRoundness = 0.1
+
     /// Narrow at the neck, opening into a rounded bulb that is widest (and flat-walled) at its far end.
-    /// Concave in `t`, so each bulb is convex, which `LiquidLevel` relies on.
+    /// The walls run straight through the neck and curve smoothly away from it, like blown glass,
+    /// rather than meeting at a point.
     func halfWidth(at t: Double) -> Double {
         let t = t.clamped(to: 0...1)
-        let opening = 1 - pow(1 - t, 2.4)
+        // A hyperbola: flat at the neck, close to `t` itself a little way out, and 1 at the far end.
+        let r = Self.waistRoundness
+        let rounded = ((t * t + r * r).squareRoot() - r) / ((1 + r * r).squareRoot() - r)
+        let opening = 1 - pow(1 - rounded, 2.4)
         return neckHalfWidth + (1 - neckHalfWidth) * opening
     }
 }
