@@ -39,6 +39,30 @@ struct HistorySummaryTests {
         #expect(HistorySummary.describe(one) == "1 session · 25 min")
         #expect(HistorySummary.describe(four) == "4 sessions · 100 min")
     }
+
+    @Test func theChipLineSaysHowTodayIsGoing() {
+        #expect(HistorySummary.chipLine(sessionCount: 0, focusMinutes: 0) == "Today · no sessions yet")
+        #expect(HistorySummary.chipLine(sessionCount: 1, focusMinutes: 25) == "Today · 1 session · 25m")
+        #expect(HistorySummary.chipLine(sessionCount: 3, focusMinutes: 75) == "Today · 3 sessions · 1h 15m")
+    }
+
+    @Test func theWeekIsTheLastSevenDaysEndingToday() {
+        let hour: TimeInterval = 60 * 60
+        let sessions: [(endedAt: Date, duration: TimeInterval)] = [
+            (dayStart.addingTimeInterval(9 * hour), 25 * 60),
+            (dayStart.addingTimeInterval(10 * hour), 50 * 60),
+            (dayStart.addingTimeInterval(-24 * hour), 25 * 60),  // yesterday
+            (dayStart.addingTimeInterval(-7 * 24 * hour), 25 * 60),  // a week ago, left out
+        ]
+        let week = HistorySummary.week(
+            endingOn: dayStart.addingTimeInterval(12 * hour), from: sessions, calendar: calendar)
+
+        #expect(week.count == 7)
+        #expect(week[0].day == dayStart.addingTimeInterval(-6 * 24 * hour))
+        #expect(week[6].day == dayStart)
+        #expect(week.map(\.focusMinutes) == [0, 0, 0, 0, 0, 25, 75])
+        #expect(week[6].sessionCount == 2)
+    }
 }
 
 @MainActor

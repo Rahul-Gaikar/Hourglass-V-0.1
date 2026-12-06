@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The hourglass fills a plain black screen. While a session runs nothing else is shown: a tap shows
-/// the time for a moment, pulling up anywhere brings up the session controls, and laying the
-/// phone on its side pauses until it's stood upright again. Hold and spin the hourglass (or turn the
-/// phone over) to start, and shake to reset. Between sessions, a tap or a pull up brings up the plan
-/// card, swiping right-to-left opens the timer picker and left-to-right the mode picker. Both cards
-/// open the history from their Today row. Every gesture works anywhere on the screen (`ScreenTouch`).
+/// the time for a moment, and laying the phone on its side pauses until it's stood upright again.
+/// Swiping up anywhere brings in the chip and the dock of controls, in every state. Hold and spin the
+/// hourglass (or turn the phone over) to start, and shake to reset. Between sessions, swiping
+/// right-to-left opens the timer picker and left-to-right the mode picker. The chip opens the
+/// history. Every gesture works anywhere on the screen (`ScreenTouch`).
 struct TimerScreen: View {
     /// How often to check for a flip or a shake. Well above human speed, far below the frame rate.
     private static let motionCheckInterval = Duration.milliseconds(50)
@@ -60,8 +60,6 @@ struct TimerScreen: View {
     @State private var isTurningOver = false
     @State private var isShowingDurations = false
     @State private var isShowingHistory = false
-    /// How far a finger has dragged the history sidebar closed (negative).
-    @State private var historyDrag: CGFloat = 0
     @State private var isConfirmingReset = false
     @State private var screenFrame = CGRect.zero
     /// The sheet edits this copy; each change is handed to the model, which saves and applies it.
@@ -91,9 +89,8 @@ struct TimerScreen: View {
         ZStack(alignment: .leading) {
             interactiveHourglass
             holdRingLayer
-            sessionOverlay
             panelLayer
-            historyLayer
+            sessionOverlay
             welcomeLayer
         }
         .background {
@@ -109,8 +106,6 @@ struct TimerScreen: View {
         // Fully immersive while the liquid runs.
         .statusBarHidden(model.timer.isRunning || isLyingDown)
         .persistentSystemOverlays(model.timer.isRunning || isLyingDown ? .hidden : .automatic)
-        // A pull up from the very bottom edge opens the controls rather than leaving the app.
-        .defersSystemGestures(on: model.timer.state == .idle ? [] : model.isTurnedOver ? .top : .bottom)
         .sheet(isPresented: $isShowingDurations) {
             DurationsSheet(
                 settings: $draftSettings,
@@ -148,9 +143,12 @@ struct TimerScreen: View {
                 hideTime()
             }
         }
-        .onChange(of: isShowingSessionControls) { _, isShowing in
-            guard isShowing else { return }
-            onboarding.learn(model.timer.state == .idle ? .planCard : .sessionCard)
+        .onChange(of: isShowingSessionControls) { wasShowing, isShowing in
+            if isShowing {
+                onboarding.learn(model.timer.state == .idle ? .planCard : .sessionCard)
+            } else if wasShowing {
+                onboarding.learn(.closedControls)
+            }
         }
         .onChange(of: panel) { _, panel in
             if panel != nil { onboarding.learn(.picker) }
@@ -201,6 +199,7 @@ struct TimerScreen: View {
             model: model,
             isShowingTime: isShowingTime,
             isShowingControls: $isShowingSessionControls,
+            isShowingHistory: $isShowingHistory,
             headerOpacity: max(0, 1 - abs(panelReveal) * 2.5) * (1 - Self.quietDimming * quietness),
             isLyingDown: isLyingDown,
             resumesWhenUpright: isPausedSideways,
@@ -213,10 +212,7 @@ struct TimerScreen: View {
                 isShowingDurations = true
             },
             onStart: startOrResume,
-            onHistory: {
-                setSessionControls(false)
-                setHistory(true)
-            },
+            onHistory: { setHistory(true) },
             controlsDrag: $controlsDrag
         )
     }
@@ -382,14 +378,13 @@ struct TimerScreen: View {
         model.timer.state == .idle && !isTurningOver && panel == nil && onboarding.hasWelcomed
     }
 
-    /// Running: show (or hide) the time. Otherwise: the card (the plan, or the session controls).
+    /// A tap only ever shows the clock: while running it shows (or hides) the time. Otherwise the
+    /// time is already showing, so it does nothing; the controls come with a swipe up.
     private func handleTap() {
         // A hold that was released without turning isn't a tap.
         guard !isHoldingSpin, !isTurningOver, !isSwipingPanel, onboarding.hasWelcomed else { return }
         if model.timer.isRunning {
             isShowingTime ? hideTime() : showTimeBriefly()
-        } else {
-            setSessionControls(true)
         }
     }
 
@@ -753,52 +748,11 @@ struct TimerScreen: View {
         }
     }
 
-    // MARK: - History sidebar
-
-    private var historyWidth: CGFloat {
-        min(screenFrame.width * 0.86, 380)
-    }
-
-    @ViewBuilder
-    private var historyLayer: some View {
-        let width = historyWidth
-        let offset = min(0, historyDrag)
-        let reveal = width > 0 ? 1 + offset / width : 0
-
-        if isShowingHistory {
-            Color.black.opacity(0.5 * reveal)
-                .ignoresSafeArea()
-                .onTapGesture { setHistory(false) }
-                .accessibilityHidden(true)
-                .transition(.opacity)
-
-            HistoryPanel(onDone: { setHistory(false) })
-                .frame(width: width)
-                .offset(x: offset)
-                .simultaneousGesture(closeHistoryDrag)
-                .transition(.move(edge: .leading))
-        }
-    }
-
-    private var closeHistoryDrag: some Gesture {
-        DragGesture(minimumDistance: 20, coordinateSpace: .global)
-            .onChanged { value in
-                // Leave vertical drags to the list.
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                historyDrag = min(0, value.translation.width)
-            }
-            .onEnded { value in
-                let closes =
-                    historyDrag < -historyWidth / 3
-                    || (historyDrag < 0 && value.predictedEndTranslation.width < -historyWidth / 2)
-                setHistory(!closes)
-            }
-    }
+    // MARK: - History
 
     private func setHistory(_ isShowing: Bool) {
-        withAnimation(.spring(duration: 0.35)) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.08)) {
             isShowingHistory = isShowing
-            historyDrag = 0
         }
     }
 

@@ -12,10 +12,12 @@ struct OnboardingProgress: Codable, Equatable, Sendable {
     enum Gesture: String, Codable, Sendable {
         /// Turned the phone over to start a session.
         case flip
-        /// Opened the controls card during a session.
+        /// Opened the controls during a session.
         case sessionCard
-        /// Opened the plan card between sessions.
+        /// Opened the controls between sessions.
         case planCard
+        /// Put the controls away again, so the note on how they work has been read.
+        case closedControls
         /// Swiped a timer or mode wheel open.
         case picker
         /// Paused by laying the phone on its side.
@@ -24,24 +26,24 @@ struct OnboardingProgress: Codable, Equatable, Sendable {
 
     enum Hint: Equatable, Sendable {
         /// During a session: the hidden time and controls.
-        case tapOrPullUp
-        /// Between sessions: the plan card.
-        case pullUpToPlan
+        case tapOrSwipeUp
+        /// Between sessions: the controls.
+        case swipeUpForControls
         /// Between sessions: the timer and mode wheels.
         case swipeForPickers
 
         var text: String {
             switch self {
-            case .tapOrPullUp: "Tap to see the time · Pull up for controls"
-            case .pullUpToPlan: "Pull up to plan your next few hours"
+            case .tapOrSwipeUp: "Tap to see the time · Swipe up for controls"
+            case .swipeUpForControls: "Swipe up for controls"
             case .swipeForPickers: "Swipe sideways to change the length or mode"
             }
         }
 
         var systemImage: String {
             switch self {
-            case .tapOrPullUp: "hand.tap"
-            case .pullUpToPlan: "chevron.compact.up"
+            case .tapOrSwipeUp: "hand.tap"
+            case .swipeUpForControls: "chevron.up"
             case .swipeForPickers: "arrow.left.and.right"
             }
         }
@@ -81,11 +83,11 @@ struct OnboardingProgress: Codable, Equatable, Sendable {
             guard !knows(.sessionCard), sessionsStarted <= 3, Self.sessionHintWindow.contains(elapsed) else {
                 return nil
             }
-            return .tapOrPullUp
+            return .tapOrSwipeUp
         }
         guard timer.state == .idle else { return nil }
-        if !knows(.planCard), (1...3).contains(sessionsStarted) {
-            return .pullUpToPlan
+        if !knows(.planCard), sessionsStarted <= 3 {
+            return .swipeUpForControls
         }
         if !knows(.picker), (2...5).contains(sessionsStarted) {
             return .swipeForPickers
@@ -98,9 +100,9 @@ struct OnboardingProgress: Codable, Equatable, Sendable {
         knows(.flip) ? ["Hold and spin to start"] : ["Turn your phone over to start", "or hold the glass and spin it"]
     }
 
-    /// For the controls card, until the sideways pause has been tried.
-    var sessionCardTip: String? {
-        knows(.sideways) ? nil : "Lay the phone on its side to pause · Shake to reset"
+    /// Over the controls, until they've been put away once: how they come and go.
+    var showsControlsNote: Bool {
+        !knows(.closedControls)
     }
 
     // MARK: - Saving

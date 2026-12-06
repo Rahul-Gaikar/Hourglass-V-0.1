@@ -129,13 +129,16 @@ struct SessionControlTests {
         #expect(model.timer.state == .running(endDate: now.addingTimeInterval(120 + 24 * 60)))
     }
 
-    @Test func restartRunsTheSessionAgainFromFull() {
-        let model = makeModel()
+    @Test func resetPutsTheSessionBackWithoutRecordingIt() {
+        let history = FakeHistory()
+        let model = makeModel(history: history)
         model.toggle(at: now)
         model.pause(at: now.addingTimeInterval(300))
-        model.restart(at: now.addingTimeInterval(400))
-        #expect(model.timer.state == .running(endDate: now.addingTimeInterval(400 + 25 * 60)))
+        model.reset(at: now.addingTimeInterval(400))
+        // Back to the same mode, waiting to be turned over again.
+        #expect(model.timer.state == .idle)
         #expect(model.timer.phase == .focus)
+        #expect(history.recorded.isEmpty)
     }
 
     @Test func skipEndsTheSessionWithoutRecordingIt() {

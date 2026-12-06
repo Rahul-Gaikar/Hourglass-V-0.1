@@ -132,16 +132,6 @@ final class TimerModel {
         toggle(at: now)
     }
 
-    /// Starts the current session again from a full top bulb, using the latest durations.
-    func restart(at now: Date = .now) {
-        guard timer.state != .idle else { return }
-        timer.reset()
-        applySettingsIfIdle()
-        timer.start(at: now)
-        scheduleCompletion(from: now)
-        syncOutsideViews(at: now)
-    }
-
     /// Ends the current session early, without recording it, and readies the next one.
     func skip(at now: Date = .now) {
         guard timer.state != .idle else { return }

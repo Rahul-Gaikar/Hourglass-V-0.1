@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Everything drawn over the glass: the time, the card pulled up from the bottom (the plan between
-/// sessions, the session controls during one), and the landscape labels while the phone lies on its side.
+/// Everything drawn over the glass: the time, the chip and dock swiped up from the bottom (and the
+/// plan card the dock's Session button opens), the history sheet, and the landscape labels while
+/// the phone lies on its side.
 ///
 /// It turns with the hourglass when the phone has been flipped over to start, so it always reads
 /// the right way up and "the bottom" is wherever the user's thumb is. It covers the whole display
@@ -11,6 +12,7 @@ struct SessionOverlay: View {
     /// The time shows briefly after a tap while running.
     let isShowingTime: Bool
     @Binding var isShowingControls: Bool
+    @Binding var isShowingHistory: Bool
     /// Fades the header out while an idle picker slides in.
     let headerOpacity: Double
     /// The phone is on its side.
@@ -34,8 +36,15 @@ struct SessionOverlay: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var cardHeight: CGFloat = 300
+    /// The dock's Session button has swapped the dock for the plan card.
+    @State private var isShowingPlan = false
+    /// Reset or Skip is asking first, in the dock's place.
+    @State private var confirmation: ControlConfirmation?
+    /// How far a finger has dragged the history sheet down.
+    @State private var historyDrag: CGFloat = 0
+    @State private var historySheetHeight: CGFloat = 0
 
-    /// Gap between the card and the screen's edges.
+    /// Gap between the card and the screen's sides.
     private static let cardMargin: CGFloat = 8
 
     var body: some View {
@@ -75,10 +84,18 @@ struct SessionOverlay: View {
             }
 
             if !showsSideways, isInSession || allowsPlanCard || isShowingControls {
-                controlsLayer
+                controlsLayer(clearance: clearance)
             }
+
+            historyLayer(size: size, clearance: clearance)
         }
         .frame(width: size.width, height: size.height)
+        .onChange(of: isShowingControls) { _, isShowing in
+            if !isShowing {
+                isShowingPlan = false
+                confirmation = nil
+            }
+        }
     }
 
     private var timer: PomodoroTimer {
@@ -189,12 +206,18 @@ struct SessionOverlay: View {
         return (isShowingControls ? 1 - travel : travel).clamped(to: 0...1)
     }
 
-    private var controlsLayer: some View {
+    /// Room under the dock: clear of the home indicator, never on the edge iOS uses for Home.
+    private func bottomGap(clearance: CGFloat) -> CGFloat {
+        isShowingPlan ? Self.cardMargin : max(clearance - 4, 16)
+    }
+
+    private func controlsLayer(clearance: CGFloat) -> some View {
         let reveal = controlsReveal
+        let gap = bottomGap(clearance: clearance)
         return ZStack(alignment: .bottom) {
-            // Dims the liquid behind the card; a tap closes it.
+            // Shades the liquid a little behind the dock; a tap off it puts it away.
             Color.black
-                .opacity(0.5 * reveal)
+                .opacity((isShowingPlan ? 0.5 : 0.2) * reveal)
                 .contentShape(.rect)
                 .onTapGesture { setControls(false) }
                 .allowsHitTesting(isShowingControls)
@@ -206,8 +229,9 @@ struct SessionOverlay: View {
                 } action: {
                     cardHeight = $0
                 }
-                .padding(Self.cardMargin)
-                .offset(y: (1 - reveal) * (cardHeight + Self.cardMargin * 2))
+                .padding(.horizontal, isShowingPlan ? Self.cardMargin : 16)
+                .padding(.bottom, gap)
+                .offset(y: (1 - reveal) * (cardHeight + gap + 20))
                 .opacity(reveal > 0 ? 1 : 0)
                 .gesture(closeDrag)
                 .allowsHitTesting(isShowingControls)
@@ -218,18 +242,7 @@ struct SessionOverlay: View {
 
     @ViewBuilder
     private var card: some View {
-        if isInSession {
-            SessionControls(
-                timer: timer,
-                plan: model.plan,
-                settings: model.settings,
-                tip: onboarding.sessionCardTip,
-                onRestart: { model.restart() },
-                onPauseResume: { model.timer.isRunning ? model.pause() : model.resume() },
-                onSkip: { model.skip() },
-                onHistory: onHistory
-            )
-        } else {
+        if isShowingPlan, !isInSession {
             PlanCard(
                 timer: timer,
                 plan: model.plan,
@@ -239,6 +252,142 @@ struct SessionOverlay: View {
                 onStart: onStart,
                 onHistory: onHistory
             )
+            .transition(.blurReplace)
+        } else {
+            VStack(spacing: 10) {
+                if onboarding.showsControlsNote, confirmation == nil {
+                    controlsNote
+                }
+                StatusChip(timer: timer, plan: model.plan, settings: model.settings, onHistory: onHistory)
+                if let confirmation {
+                    ConfirmationCard(
+                        confirmation: confirmation,
+                        onConfirm: { confirm(confirmation.action) },
+                        onCancel: { setConfirmation(nil) }
+                    )
+                    .transition(.blurReplace)
+                } else {
+                    dock
+                        .transition(.blurReplace)
+                }
+            }
+            .transition(.blurReplace)
+        }
+    }
+
+    /// Shown until the controls have been put away once.
+    private var controlsNote: some View {
+        Text(
+            "\(Text("Your controls live down here.").fontWeight(.semibold)) Swipe up to bring them in, swipe down to put them away. A tap only shows the clock."
+        )
+        .font(.footnote)
+        .foregroundStyle(.white.opacity(0.9))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    }
+
+    /// Idle: Session and Start (History is the chip's). In a session, the same three in the same
+    /// places whether running or paused; only the middle one changes.
+    private var dock: some View {
+        if timer.state == .idle {
+            return ControlsDock(
+                leading: .init(title: "Session", systemImage: "slider.horizontal.3") {
+                    withAnimation(.spring(duration: 0.4, bounce: 0.1)) { isShowingPlan = true }
+                },
+                primary: .init(
+                    title: "Start \(timer.phase.title.lowercased())", systemImage: "play.fill", action: onStart)
+            )
+        }
+        return ControlsDock(
+            leading: .init(title: "Reset", systemImage: "arrow.counterclockwise") { ask(.reset) },
+            primary: timer.isRunning
+                ? .init(title: "Pause", systemImage: "pause.fill") { model.pause() }
+                : .init(title: "Resume", systemImage: "play.fill") { model.resume() },
+            trailing: .init(
+                title: timer.nextPhase == .focus ? "Skip to focus" : "Skip to break",
+                systemImage: "forward.end.fill"
+            ) { ask(.skip) }
+        )
+    }
+
+    /// Asks first during a session (the question takes the dock's place); otherwise just does it.
+    private func ask(_ action: ControlConfirmation.Action) {
+        let now = Date.now
+        let question =
+            switch action {
+            case .reset: ControlConfirmation.reset(timer, at: now)
+            case .skip: ControlConfirmation.skip(timer, at: now)
+            }
+        if let question {
+            setConfirmation(question)
+        } else {
+            perform(action)
+        }
+    }
+
+    private func confirm(_ action: ControlConfirmation.Action) {
+        setConfirmation(nil)
+        perform(action)
+    }
+
+    private func perform(_ action: ControlConfirmation.Action) {
+        switch action {
+        case .reset: model.reset()
+        case .skip: model.skip()
+        }
+    }
+
+    private func setConfirmation(_ question: ControlConfirmation?) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.35, bounce: 0.1)) {
+            confirmation = question
+        }
+    }
+
+    // MARK: - History
+
+    @ViewBuilder
+    private func historyLayer(size: CGSize, clearance: CGFloat) -> some View {
+        let maxHeight = size.height - clearance - 12
+        let height = historySheetHeight > 0 ? historySheetHeight : maxHeight
+        let drag = max(0, historyDrag)
+        if isShowingHistory {
+            Color.black
+                .opacity(0.5 * (1 - drag / max(height, 1)))
+                .contentShape(.rect)
+                .onTapGesture { setHistory(false) }
+                .accessibilityHidden(true)
+                .transition(.opacity)
+
+            VStack {
+                Spacer(minLength: 0)
+                HistorySheet(dragGesture: closeHistoryDrag(height: height), onDone: { setHistory(false) })
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { historySheetHeight = $0 }
+                    // Only as tall as it needs, resting on the bottom edge, never past the top.
+                    .frame(maxHeight: maxHeight, alignment: .bottom)
+                    .offset(y: drag)
+            }
+            .transition(.move(edge: .bottom))
+            .accessibilityAction(.escape) { setHistory(false) }
+        }
+    }
+
+    private func closeHistoryDrag(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { historyDrag = max(0, $0.translation.height) }
+            .onEnded { value in
+                let closes =
+                    value.translation.height > height / 4 || value.predictedEndTranslation.height > height / 2
+                setHistory(!closes)
+            }
+    }
+
+    private func setHistory(_ isShowing: Bool) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.08)) {
+            isShowingHistory = isShowing
+            historyDrag = 0
         }
     }
 

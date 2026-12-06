@@ -52,7 +52,7 @@ TODO — record each choice with a one-line reason in the decision log (§7).
 ```
 project.yml            # XcodeGen spec (targets, settings, schemes)
 Hourglass/App/         # app entry point
-Hourglass/Screens/     # the screen, its overlay and cards (TimerScreen, SessionOverlay, PlanCard, SessionControls, HistoryPanel)
+Hourglass/Screens/     # the screen, its overlay, the chip and dock, cards and sheets (TimerScreen, SessionOverlay, StatusChip, ControlsDock, ConfirmationCard, PlanCard, HistorySheet)
 Hourglass/Timer/       # pomodoro state machine + settings (pure, no UI)
 Hourglass/Onboarding/  # what's been taught and tried: welcome card + one-time gesture hints (pure, no UI)
 Hourglass/Liquid/      # hourglass geometry, slosh physics, Canvas renderer, glass view
@@ -148,6 +148,18 @@ Applies to all code, whether written by a person or by Claude.
 
 Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
 
+- 2026-12-06 — Experiment, not merged: chip and dock (S3 from the design canvas), on branch `experiment/chip-and-dock` to test on a phone before deciding. `main` keeps the earlier controls until it's chosen:
+  - A swipe up anywhere brings in a status chip and a dock of three labelled buttons, in every state. A tap only ever shows the clock; it no longer opens anything.
+  - Idle: Session · Start. Running: Reset · Pause · Skip. Paused: Reset · Resume · Skip. The same control stays in the same place; only the middle one changes. End session was dropped (Reset and Skip cover it).
+  - Reset, not Restart: it puts the hourglass back as it was before the session (same mode, idle), so starting again is turning it over, the app's core action. Icon: the standard `arrow.counterclockwise`. `TimerModel.restart` was removed.
+  - The chip shows today's focus, the plan's progress, or "Paused", and is the only way into History, in every state.
+  - Reset and Skip always ask first during a session, focus or break (`ControlConfirmation`); the words say what would be lost. Asking only when focus time was at stake felt like it never asked. The question replaces the dock in place, inside the overlay, so it turns with a flipped hourglass (a system dialog wouldn't).
+  - Session opens the existing plan card for now; the new session editor (D2) wasn't liked and waits for a redesign.
+  - History is now a bottom sheet inside the rotating overlay: a bar per day for the last 7 days (tap one to pick it) and that day's sessions with start and end times. It replaces the left-hand sidebar.
+  - The app no longer defers the bottom-edge system gesture: the swipe starts on the glass, never on the edge iOS uses for Home.
+  - Onboarding: "Swipe up for controls" shows from the first screen, and a note over the dock explains swipe up / swipe down / tap until the controls are first put away.
+  - Who: Rahul.
+
 - 2026-12-04 — Gestures anywhere, and a ring for the hold:
   - One gesture on the whole screen decides what a touch is (`ScreenTouch`): hold still, swipe sideways, drag up, or a quick lift for a tap. The 120 pt pull-up strip is gone: it took touches at the bottom away from the hold, and pull-ups elsewhere did nothing.
   - The hold now takes 1 s (was 0.3 s). From 0.3 s a small Liquid Glass lens forms under the finger and its rim fills clockwise (white, glowing in the mode's colour), with a soft haptic; when it closes there's a firmer one and the glass draws in, ready to spin. Lifting before 0.3 s is a tap; lifting while the ring draws cancels. The lens grows in from half size with a fade, swells and fades out as the glass draws in, and shrinks away if the finger lifts early.
@@ -216,6 +228,7 @@ Newest first. Format: `YYYY-MM-DD — decision — reason — who`.
   fails even though both print as 1500. Non-optional comparisons infer `Double` and are fine.
 - `Shared/` is compiled into two targets — keep it free of app-only types (e.g. `PomodoroTimer`). App-only
   conveniences on shared types go in the app (see `Hourglass/LiveActivity/PomodoroTimer+Activity.swift`).
+- Don't use `defersSystemGestures` on the bottom edge to grab swipes from it: the controls come from a swipe up on the glass, and the edge belongs to iOS Home.
 - Every touch on the glass goes through one `DragGesture(minimumDistance: 0)` and `ScreenTouch`; don't add separate tap, long-press or strip gestures on top, or they'll take touches from it. Time touches with `Date.now`, not `DragGesture.Value.time`: in the Simulator the event's timestamp doesn't match the clock, which hid the hold ring.
 - The Simulator has no motion sensors, so to see the sideways pause there, temporarily return a sideways `Gravity` from `MotionProvider.gravity`. Don't commit that.
 - To see the welcome card and hints again without reinstalling, use "Reset onboarding (debug only)" at the bottom of the Durations sheet. It's compiled out of release builds and keeps history; the system remembers the notification answer, so only a reinstall shows that prompt again.

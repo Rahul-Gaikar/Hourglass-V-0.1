@@ -17,7 +17,7 @@ struct HintCapsule: View {
 }
 
 #Preview {
-    HintCapsule(hint: .tapOrPullUp)
+    HintCapsule(hint: .tapOrSwipeUp)
         .padding()
         .background(.black)
         .preferredColorScheme(.dark)

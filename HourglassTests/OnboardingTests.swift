@@ -41,7 +41,7 @@ struct OnboardingTests {
     @Test func theSessionHintShowsBrieflyEarlyInTheFirstSessions() {
         let progress = welcomed(sessions: 1)
         #expect(progress.hint(for: running, at: at(5)) == nil)
-        #expect(progress.hint(for: running, at: at(18)) == .tapOrPullUp)
+        #expect(progress.hint(for: running, at: at(18)) == .tapOrSwipeUp)
         #expect(progress.hint(for: running, at: at(60)) == nil)
         #expect(progress.hint(for: paused, at: at(18)) == nil)
         #expect(welcomed(sessions: 4).hint(for: running, at: at(18)) == nil)
@@ -55,11 +55,11 @@ struct OnboardingTests {
         #expect(progress.hint(for: idle, at: start) == nil)
     }
 
-    @Test func idleHintsComeOneAtATimeAfterTheFirstSession() {
-        #expect(welcomed(sessions: 0).hint(for: idle, at: start) == nil)
-        #expect(welcomed(sessions: 1).hint(for: idle, at: start) == .pullUpToPlan)
+    @Test func idleHintsComeOneAtATimeFromTheFirstScreen() {
+        #expect(welcomed(sessions: 0).hint(for: idle, at: start) == .swipeUpForControls)
+        #expect(welcomed(sessions: 1).hint(for: idle, at: start) == .swipeUpForControls)
         var progress = welcomed(sessions: 2)
-        #expect(progress.hint(for: idle, at: start) == .pullUpToPlan)
+        #expect(progress.hint(for: idle, at: start) == .swipeUpForControls)
         progress.learn(.planCard)
         #expect(progress.hint(for: idle, at: start) == .swipeForPickers)
         progress.learn(.picker)
@@ -78,11 +78,13 @@ struct OnboardingTests {
         #expect(progress.startLines == ["Hold and spin to start"])
     }
 
-    @Test func theCardTipGoesOnceTheSidewaysPauseIsTried() {
+    @Test func theControlsNoteGoesOnceTheControlsHaveBeenPutAway() {
         var progress = welcomed()
-        #expect(progress.sessionCardTip != nil)
-        progress.learn(.sideways)
-        #expect(progress.sessionCardTip == nil)
+        #expect(progress.showsControlsNote)
+        progress.learn(.planCard)
+        #expect(progress.showsControlsNote)
+        progress.learn(.closedControls)
+        #expect(!progress.showsControlsNote)
     }
 
     @Test func survivesARelaunch() {
